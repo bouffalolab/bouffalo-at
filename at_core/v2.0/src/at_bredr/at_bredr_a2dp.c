@@ -18,7 +18,6 @@
 #include "conn_internal.h"
 
 #define A2DP_CONNECT_TIMEOUT_MS   25000
-#define A2DP_DISCONNECT_TIMEOUT_MS 5000
 #define A2DP_DEINIT_TIMEOUT_MS    3000
 #define A2DP_CONNECT_STACK_WORDS  768
 
@@ -40,7 +39,8 @@ static SemaphoreHandle_t connect_event;
 static StaticSemaphore_t acl_event_storage;
 static SemaphoreHandle_t acl_event;
 static bool connect_failed;
-static SemaphoreHandle_t disconnect_waiter;
+static bool disconnect_reply_pending;
+static bool disconnect_report_pending;
 static bool deinit_pending;
 static char source_url[AT_CMD_MAX_LEN];
 
@@ -165,14 +165,11 @@ static void a2dp_chain_changed(struct bt_conn *conn, uint8_t state)
 
     taskENTER_CRITICAL();
     AT_BT_CONN_REF(link, a2dp_link == conn ? a2dp_link : NULL);
-    bool report = link && !disconnect_waiter;
+    bool report = link && !disconnect_reply_pending;
     if (link) {
         a2dp_link = NULL;
+        disconnect_report_pending = disconnect_reply_pending;
         at_bredr_a2dp_source_stop();
-        if (disconnect_waiter) {
-            xSemaphoreGive(disconnect_waiter);
-            disconnect_waiter = NULL;
-        }
     }
     a2dp_signal_connect_failure(conn);
     taskEXIT_CRITICAL();
@@ -425,13 +422,10 @@ int at_bredr_a2dp_disconnect(int argc, const char **argv)
     if (index != 0) {
         return AT_RESULT_CODE_ERROR;
     }
-    /* Arm before disconnect, which may complete synchronously. */
-    static StaticSemaphore_t storage;
-    SemaphoreHandle_t done = xSemaphoreCreateBinaryStatic(&storage);
     taskENTER_CRITICAL();
     AT_BT_CONN_REF(conn, a2dp_link_ref());
     if (conn) {
-        disconnect_waiter = done;
+        disconnect_reply_pending = true;
     }
     taskEXIT_CRITICAL();
     if (!conn) {
@@ -441,17 +435,17 @@ int at_bredr_a2dp_disconnect(int argc, const char **argv)
     int err = bt_a2dp_disconnect(conn);
     if (!err) {
         at_bredr_a2dp_source_stop();
-        xSemaphoreTake(done, pdMS_TO_TICKS(A2DP_DISCONNECT_TIMEOUT_MS));
+        at_response_result(AT_RESULT_CODE_OK);
     }
-    /* Resolve a callback racing the timeout before releasing the waiter. */
     taskENTER_CRITICAL();
-    bool disconnected = !disconnect_waiter;
-    disconnect_waiter = NULL;
+    bool report = disconnect_report_pending;
+    disconnect_reply_pending = false;
+    disconnect_report_pending = false;
     taskEXIT_CRITICAL();
-    if (disconnected) {
+    if (report) {
         a2dp_report_link("BTA2DPDISCONN", &conn->br.dst);
     }
-    return !err && disconnected ? AT_RESULT_CODE_OK : AT_RESULT_CODE_ERROR;
+    return err ? AT_RESULT_CODE_ERROR : AT_RESULT_CODE_IGNORE;
 }
 
 int at_bredr_a2dp_query_source(int argc, const char **argv)

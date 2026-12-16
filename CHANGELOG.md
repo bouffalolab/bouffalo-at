@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.0.1 — 2026-12-16
+
+- No non-merge commits in this release.
+
+### Changes from the previous release outside this SDK snapshot
+
+- refactor(at): convert WiFi6 sniffer channels through WiFi manager
+- fix(at): apply BLE scan settings and order A2DP disconnect replies
+
 ## v2.0.0.0 — 2026-12-16
 
 - fix: use standard zephyr gcc toolchain
