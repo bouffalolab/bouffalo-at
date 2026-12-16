@@ -91,8 +91,9 @@
 #endif
 
 #ifdef CONFIG_IPV6
-#define LWIP_IPV6 1
-#endif 
+#define LWIP_IPV6                      1
+#define LWIP_NETIF_EXT_STATUS_CALLBACK 1
+#endif
 
 #define LWIP_HOOK_FILENAME        "lwiphooks.h"
 
